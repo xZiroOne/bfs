@@ -199,7 +199,9 @@ func main() {
 	wg.Add(3)
 	go func() {
 		log.Println("start validasi checkout")
-		fatalIf(c.ValidateCheckout(citem))
+		if err := c.ValidateCheckout(citem); err != nil {
+			log.Println("validasi checkout:", err)
+		}
 		log.Println("finish validasi checkout")
 		wg.Done()
 	}()
@@ -207,8 +209,9 @@ func main() {
 	params = params.WithTimestamp(time.Now().Unix())
 	go func() {
 		log.Println("start checkout get")
-		_, err = c.CheckoutGetQuick(params)
-		fatalIf(err)
+		if _, err := c.CheckoutGetQuick(params); err != nil {
+			log.Println("checkout get:", err)
+		}
 		log.Println("finish checkout get")
 		wg.Done()
 	}()
