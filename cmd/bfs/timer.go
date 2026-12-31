@@ -62,13 +62,14 @@ func NewTimerModel(
 ) *TimerModel {
 	fsale := time.Unix(item.UpcomingFsaleStartTime(), 0)
 	return &TimerModel{
-		c:            c,
-		item:         item,
-		payment:      payment,
-		addr:         addr,
-		logistic:     logistic,
-		fsale:        fsale,
-		countdownCmd: ternary(item.HasUpcomingFsale(), countdown(fsale), nil),
+		c:             c,
+		item:          item,
+		payment:       payment,
+		paymentOption: paymentOption,
+		addr:          addr,
+		logistic:      logistic,
+		fsale:         fsale,
+		countdownCmd:  ternary(item.HasUpcomingFsale(), countdown(fsale), nil),
 		countdownView: ternary(
 			item.HasUpcomingFsale(),
 			countdownFormat(fsale.Sub(time.Now().Local())),
@@ -87,6 +88,9 @@ func NewTimerModel(
 type countdownMsg int64
 
 func countdownFormat(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
 	return fmt.Sprintf("%02d:%02d:%02d", int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60)
 }
 
@@ -145,7 +149,16 @@ func (m *TimerModel) View() string {
 }
 
 type taskUpdateMsg struct{ status TaskStatus }
-type checkoutResultMsg struct{ spent time.Duration }
+type checkoutResultMsg struct {
+	spent time.Duration
+	err   error
+}
+type parallelTaskMsg struct {
+	idx      int
+	status   TaskStatus
+	duration time.Duration
+	err      error
+}
 
 func (m *TimerModel) checkout() {
 	start := time.Now()
@@ -171,22 +184,23 @@ func (m *TimerModel) checkout() {
 		return
 	}
 
+	citem := shopee.ChooseModel(updateditem, m.item.ChosenModel().ModelID())
 	var wg sync.WaitGroup
 	wg.Add(3)
 
-	citem := shopee.ChooseModel(updateditem, m.item.ChosenModel().ModelID())
-	go func() {
-		m.msgch <- taskUpdateMsg{statusRunning}
-		err := m.c.ValidateCheckout(citem)
-		if err != nil {
-			m.msgch <- err
-			close(m.msgch)
-			return
-		}
-		m.msgch <- taskUpdateMsg{statusDone}
+	// setiap request melapor ke baris task-nya sendiri, dan channel hanya
+	// ditutup setelah semua request selesai
+	run := func(idx int, request func() error) {
+		m.msgch <- parallelTaskMsg{idx: idx, status: statusRunning}
+		go func() {
+			defer wg.Done()
+			begin := time.Now()
+			err := request()
+			m.msgch <- parallelTaskMsg{idx, statusDone, time.Since(begin), err}
+		}()
+	}
 
-		wg.Done()
-	}()
+	run(1, func() error { return m.c.ValidateCheckout(citem) })
 
 	time.Sleep(*delay)
 	params := shopee.CheckoutParams{
@@ -197,38 +211,23 @@ func (m *TimerModel) checkout() {
 		Logistic:      m.logistic,
 	}.WithTimestamp(time.Now().Unix())
 
-	go func() {
-		m.msgch <- taskUpdateMsg{statusRunning}
+	run(2, func() error {
 		_, err := m.c.CheckoutGetQuick(params)
-		if err != nil {
-			m.msgch <- err
-			close(m.msgch)
-			return
-		}
-		m.msgch <- taskUpdateMsg{statusDone}
-
-		wg.Done()
-	}()
+		return err
+	})
 
 	time.Sleep(*delay)
 
-	go func() {
-		m.msgch <- taskUpdateMsg{statusRunning}
-		err := m.c.PlaceOrder(params)
-		if err != nil {
-			m.msgch <- err
-			close(m.msgch)
-			return
-		}
-		m.msgch <- taskUpdateMsg{statusDone}
-
-		wg.Done()
-	}()
+	var orderErr error
+	run(3, func() error {
+		orderErr = m.c.PlaceOrder(params)
+		return orderErr
+	})
 
 	wg.Wait()
 
-	spent := time.Since(start)
-	m.msgch <- checkoutResultMsg{spent}
+	// hasil akhir ditentukan oleh place order
+	m.msgch <- checkoutResultMsg{time.Since(start), orderErr}
 	close(m.msgch)
 }
 
@@ -269,7 +268,7 @@ func (m *TimerModel) checkoutNoDelay(updateditem shopee.Item, start time.Time) {
 	m.msgch <- taskUpdateMsg{statusDone}
 
 	spent := time.Since(start)
-	m.msgch <- checkoutResultMsg{spent}
+	m.msgch <- checkoutResultMsg{spent: spent}
 	close(m.msgch)
 }
 
@@ -288,7 +287,12 @@ func (m *TimerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.countdownCmd
 	case checkoutResultMsg:
 		m.spent = msg.spent
+		m.err = msg.err
 		return m, tea.Quit
+	case parallelTaskMsg:
+		t := &m.tasks[msg.idx]
+		t.status, t.duration, t.err = msg.status, msg.duration, msg.err
+		return m, waitForMsg(m.msgch)
 	case taskUpdateMsg:
 		m.tasks[m.currentTask].status = msg.status
 		switch msg.status {

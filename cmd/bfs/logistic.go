@@ -29,10 +29,11 @@ func NewLogisticModel(c shopee.Client, item shopee.CheckoutableItem, payment sho
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	return LogisticModel{
-		spinner: sp,
-		c:       c,
-		item:    item,
-		payment: payment,
+		spinner:       sp,
+		c:             c,
+		item:          item,
+		payment:       payment,
+		paymentOption: paymentOption,
 	}
 }
 

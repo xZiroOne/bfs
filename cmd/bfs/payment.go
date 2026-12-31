@@ -56,9 +56,17 @@ func (m PaymentModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "w":
-			m.list.SetItemFocus(m.list.ItemFocus() - 1)
+			if m.hasopt {
+				m.opts.SetItemFocus(m.opts.ItemFocus() - 1)
+			} else {
+				m.list.SetItemFocus(m.list.ItemFocus() - 1)
+			}
 		case "s":
-			m.list.SetItemFocus(m.list.ItemFocus() + 1)
+			if m.hasopt {
+				m.opts.SetItemFocus(m.opts.ItemFocus() + 1)
+			} else {
+				m.list.SetItemFocus(m.list.ItemFocus() + 1)
+			}
 		case "enter":
 			p := PaymentChannelList[m.list.ItemFocus()]
 

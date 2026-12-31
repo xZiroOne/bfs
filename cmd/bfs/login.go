@@ -78,6 +78,10 @@ func (m CookieInputModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.state.Cookies = append([]*CookieJarMarshaler{{msg.c.Client.GetClient().Jar}}, m.state.Cookies...)
+		if err := m.state.saveAsFile(*stateFilename); err != nil {
+			m.err = err
+			return m, nil
+		}
 		return m, navigator.PushAndRemoveUntil(
 			NewLoginModel(m.state),
 			func(int, tea.Model) bool { return false },
@@ -135,7 +139,8 @@ func (m LoginModel) Init() tea.Cmd {
 		func() tea.Msg {
 			cs := make([]shopee.Client, 0, len(m.state.Cookies))
 			usernms := make([]string, 0, len(m.state.Cookies))
-			newcookies := m.state.Cookies[:0]
+			newcookies := make([]*CookieJarMarshaler, 0, len(m.state.Cookies))
+			var failed []*CookieJarMarshaler
 			for _, cookie := range m.state.Cookies {
 				c, err := shopee.New(cookie.CookieJar)
 				if err != nil {
@@ -143,6 +148,7 @@ func (m LoginModel) Init() tea.Cmd {
 				}
 				acc, err := c.FetchAccountInfo()
 				if err != nil {
+					failed = append(failed, cookie)
 					continue
 				}
 				cs = append(cs, c)
@@ -150,7 +156,7 @@ func (m LoginModel) Init() tea.Cmd {
 				newcookies = append(newcookies, cookie)
 			}
 
-			return accountInitMsg{cs, usernms, newcookies}
+			return accountInitMsg{cs, usernms, append(newcookies, failed...)}
 		},
 	)
 }

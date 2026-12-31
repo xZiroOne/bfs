@@ -43,9 +43,9 @@ func (m ItemModel) View() string {
 	var b strings.Builder
 	var priceView string
 	if m.item.HasUpcomingFsale() {
-		priceView = m.item.UpcomingFsaleHiddenPrice()
+		priceView = "Rp" + m.item.UpcomingFsaleHiddenPrice()
 	} else {
-		priceView = strconv.FormatInt(m.item.Price(), 10)
+		priceView = formatPrice(m.item.Price())
 	}
 	b.WriteString(lipgloss.NewStyle().
 		Width(m.win.Width-2).
@@ -53,7 +53,7 @@ func (m ItemModel) View() string {
 		Padding(0, 1).
 		Render(
 			blueStyle.Render(m.item.Name()) + "\n" +
-				bold("Harga: ") + blueStyle.Render("Rp"+priceView+"\n"+
+				bold("Harga: ") + blueStyle.Render(priceView+"\n"+
 				bold("Stok:  ")+blueStyle.Render(strconv.Itoa(m.item.Stock())),
 			),
 		))
@@ -132,12 +132,12 @@ func (m ItemModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.focus = min(len(m.tvars), m.focus+1)
-		case "left", "d":
+		case "left", "a":
 			if m.focus < len(m.tvars) {
 				m.tvarfocus[m.focus] = max(0, m.tvarfocus[m.focus]-1)
 				m.citem = shopee.ChooseModelByTierVar(m.item, m.tvarfocus)
 			}
-		case "right", "a":
+		case "right", "d":
 			if m.focus < len(m.tvars) {
 				m.tvarfocus[m.focus] = min(len(m.tvars[m.focus].Options())-1, m.tvarfocus[m.focus]+1)
 				m.citem = shopee.ChooseModelByTierVar(m.item, m.tvarfocus)
